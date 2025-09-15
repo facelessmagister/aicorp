@@ -1,6 +1,5 @@
 'use client';
 
-import { Badge } from '@/components/ui/badge';
 import {
   Collapsible,
   CollapsibleContent,
@@ -23,7 +22,10 @@ export type ToolProps = ComponentProps<typeof Collapsible>;
 
 export const Tool = ({ className, ...props }: ToolProps) => (
   <Collapsible
-    className={cn('not-prose mb-4 w-full rounded-md border', className)}
+    className={cn(
+      'not-prose mb-4 w-full rounded-lg border border-gray-200 bg-white shadow-sm transition-shadow duration-200 hover:shadow-md',
+      className
+    )}
     {...props}
   />
 );
@@ -43,20 +45,29 @@ const getStatusBadge = (status: ToolUIPart['state']) => {
   } as const;
 
   const icons = {
-    'input-streaming': <CircleIcon className="size-4" />,
-    'input-available': <ClockIcon className="size-4 animate-pulse" />,
-    'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
-    'output-error': <XCircleIcon className="size-4 text-red-600" />,
+    'input-streaming': <CircleIcon className="size-3 text-gray-400" />,
+    'input-available': <ClockIcon className="size-3 animate-pulse text-blue-500" />,
+    'output-available': <CheckCircleIcon className="size-3 text-green-500" />,
+    'output-error': <XCircleIcon className="size-3 text-red-500" />,
+  } as const;
+
+  const variants = {
+    'input-streaming': 'bg-gray-100 text-gray-700 border-gray-200',
+    'input-available': 'bg-blue-50 text-blue-700 border-blue-200',
+    'output-available': 'bg-green-50 text-green-700 border-green-200',
+    'output-error': 'bg-red-50 text-red-700 border-red-200',
   } as const;
 
   return (
-    <Badge
-      className="flex items-center gap-1 rounded-full text-xs"
-      variant="secondary"
+    <div
+      className={cn(
+        'flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium text-xs',
+        variants[status]
+      )}
     >
       {icons[status]}
       <span>{labels[status]}</span>
-    </Badge>
+    </div>
   );
 };
 
@@ -68,18 +79,23 @@ export const ToolHeader = ({
 }: ToolHeaderProps) => (
   <CollapsibleTrigger
     className={cn(
-      'flex w-full min-w-0 items-center justify-between gap-2 p-3',
+      'flex w-full min-w-0 items-center justify-between gap-3 p-4 transition-colors hover:bg-gray-50',
       className,
     )}
     {...props}
   >
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-      <span className="truncate font-medium text-sm">{type}</span>
+    <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex size-8 items-center justify-center rounded-lg bg-blue-50">
+        <WrenchIcon className="size-4 text-blue-600" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-gray-900 text-sm">{type}</span>
+        <span className="block text-gray-500 text-xs">Tool execution</span>
+      </div>
     </div>
-    <div className="flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 items-center gap-3">
       {getStatusBadge(state)}
-      <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      <ChevronDownIcon className="size-4 text-gray-400 transition-transform duration-200 group-data-[state=open]:rotate-180" />
     </div>
   </CollapsibleTrigger>
 );
@@ -101,11 +117,11 @@ export type ToolInputProps = ComponentProps<'div'> & {
 };
 
 export const ToolInput = ({ className, input, ...props }: ToolInputProps) => (
-  <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
-    <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+  <div className={cn('space-y-3 overflow-hidden border-t bg-gray-50 p-4', className)} {...props}>
+    <h4 className="font-medium text-gray-700 text-xs uppercase tracking-wide">
       Parameters
     </h4>
-    <div className="rounded-md bg-muted/50">
+    <div className="rounded-lg border border-gray-200 bg-white shadow-sm">
       <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
     </div>
   </div>
@@ -127,19 +143,19 @@ export const ToolOutput = ({
   }
 
   return (
-    <div className={cn('space-y-2 p-4', className)} {...props}>
-      <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
+    <div className={cn('space-y-3 border-t bg-gray-50 p-4', className)} {...props}>
+      <h4 className="font-medium text-gray-700 text-xs uppercase tracking-wide">
         {errorText ? 'Error' : 'Result'}
       </h4>
       <div
         className={cn(
-          'overflow-x-auto rounded-md text-xs [&_table]:w-full',
+          'overflow-x-auto rounded-lg border p-3 text-sm [&_table]:w-full',
           errorText
-            ? 'bg-destructive/10 text-destructive'
-            : 'bg-muted/50 text-foreground',
+            ? 'border-red-200 bg-red-50 text-red-800'
+            : 'border-gray-200 bg-white text-gray-900',
         )}
       >
-        {errorText && <div>{errorText}</div>}
+        {errorText && <div className="font-medium">{errorText}</div>}
         {output && <div>{output}</div>}
       </div>
     </div>

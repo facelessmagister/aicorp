@@ -47,6 +47,12 @@ interface PerplexityResponse {
     completion_tokens: number;
     total_tokens: number;
   };
+  search_results?: Array<{
+    title: string;
+    url: string;
+    snippet?: string;
+    date?: string;
+  }>;
 }
 
 // Validation function for date format (MM/DD/YYYY)
@@ -73,31 +79,56 @@ const formatDate = (date: string): string => {
   throw new Error(`Invalid date format: ${date}. Please use MM/DD/YYYY format.`);
 };
 
-// Extract references from Perplexity response
-const extractReferences = (content: string): Array<{id: string, title: string, url: string, snippet?: string, domain?: string}> => {
-  const references: Array<{id: string, title: string, url: string, snippet?: string, domain?: string}> = [];
+// Extract references from Perplexity API search_results
+const extractReferences = (
+  searchResults?: Array<{title: string, url: string, snippet?: string, date?: string}>,
+  fallbackContent?: string
+): Array<{id: string, title: string, url: string, snippet?: string, domain?: string, date?: string}> => {
+  const references: Array<{id: string, title: string, url: string, snippet?: string, domain?: string, date?: string}> = [];
   
-  // Perplexity typically includes citations in the format [1], [2], etc.
-  // and references at the end. This is a simplified extraction.
-  const urlRegex = /https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
-  const urls = content.match(urlRegex) || [];
+  // First, try to use the search_results from the API response
+  if (searchResults && searchResults.length > 0) {
+    searchResults.forEach((result, index) => {
+      try {
+        const urlObj = new URL(result.url);
+        const domain = urlObj.hostname.replace('www.', '');
+        
+        references.push({
+          id: `ref-${index + 1}`,
+          title: result.title,
+          url: result.url,
+          domain: domain,
+          snippet: result.snippet,
+          date: result.date
+        });
+      } catch (error) {
+        // Skip invalid URLs
+      }
+    });
+  }
   
-  urls.forEach((url, index) => {
-    try {
-      const urlObj = new URL(url);
-      const domain = urlObj.hostname.replace('www.', '');
-      
-      references.push({
-        id: `ref-${index + 1}`,
-        title: `Reference ${index + 1}`,
-        url: url,
-        domain: domain,
-        snippet: `Source from ${domain}`
-      });
-    } catch (error) {
-      // Skip invalid URLs
-    }
-  });
+  // Fallback: extract URLs from content if no search_results
+  if (references.length === 0 && fallbackContent) {
+    const urlRegex = /https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
+    const urls = fallbackContent.match(urlRegex) || [];
+    
+    urls.forEach((url, index) => {
+      try {
+        const urlObj = new URL(url);
+        const domain = urlObj.hostname.replace('www.', '');
+        
+        references.push({
+          id: `ref-${index + 1}`,
+          title: `Reference ${index + 1}`,
+          url: url,
+          domain: domain,
+          snippet: `Source from ${domain}`
+        });
+      } catch (error) {
+        // Skip invalid URLs
+      }
+    });
+  }
   
   return references.slice(0, 10); // Limit to 10 references
 };
@@ -267,7 +298,7 @@ export const perplexitySearch = tool({
       const result = data.choices[0].message.content;
       
       // Extract references from the response
-      const references = extractReferences(result);
+      const references = extractReferences(data.search_results, result);
       
       // Return structured response with metadata and references
       return {
