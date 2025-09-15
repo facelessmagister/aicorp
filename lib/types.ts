@@ -46,6 +46,19 @@ export type CustomUIDataTypes = {
   clear: null;
   finish: null;
   usage: LanguageModelUsage;
+  perplexityStatus: {
+    query: string;
+    status: 'searching' | 'processing' | 'complete' | 'error';
+    searchType?: 'general' | 'academic' | 'auto-classified';
+    message?: string;
+  };
+  perplexityReference: {
+    id: string;
+    title: string;
+    url: string;
+    snippet?: string;
+    domain?: string;
+  };
 };
 
 export type ChatMessage = UIMessage<

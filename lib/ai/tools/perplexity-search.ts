@@ -73,6 +73,35 @@ const formatDate = (date: string): string => {
   throw new Error(`Invalid date format: ${date}. Please use MM/DD/YYYY format.`);
 };
 
+// Extract references from Perplexity response
+const extractReferences = (content: string): Array<{id: string, title: string, url: string, snippet?: string, domain?: string}> => {
+  const references: Array<{id: string, title: string, url: string, snippet?: string, domain?: string}> = [];
+  
+  // Perplexity typically includes citations in the format [1], [2], etc.
+  // and references at the end. This is a simplified extraction.
+  const urlRegex = /https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
+  const urls = content.match(urlRegex) || [];
+  
+  urls.forEach((url, index) => {
+    try {
+      const urlObj = new URL(url);
+      const domain = urlObj.hostname.replace('www.', '');
+      
+      references.push({
+        id: `ref-${index + 1}`,
+        title: `Reference ${index + 1}`,
+        url: url,
+        domain: domain,
+        snippet: `Source from ${domain}`
+      });
+    } catch (error) {
+      // Skip invalid URLs
+    }
+  });
+  
+  return references.slice(0, 10); // Limit to 10 references
+};
+
 export const perplexitySearch = tool({
   description: `Perform comprehensive web searches using Perplexity AI. This tool can:
   - Conduct general web searches for current information
@@ -237,12 +266,16 @@ export const perplexitySearch = tool({
 
       const result = data.choices[0].message.content;
       
-      // Return structured response with metadata
+      // Extract references from the response
+      const references = extractReferences(result);
+      
+      // Return structured response with metadata and references
       return {
         success: true,
         query: query,
         searchType: searchMode || 'auto-classified',
         result: result,
+        references: references,
         metadata: {
           model: data.model,
           tokensUsed: data.usage?.total_tokens || 0,

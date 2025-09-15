@@ -16,6 +16,7 @@ import {
 import { MessageActions } from './message-actions';
 import { PreviewAttachment } from './preview-attachment';
 import { Weather } from './weather';
+import { PerplexitySearchResult } from './perplexity-search';
 import equal from 'fast-deep-equal';
 import { cn, sanitizeText } from '@/lib/utils';
 import { MessageEditor } from './message-editor';
@@ -259,6 +260,44 @@ const PurePreviewMessage = ({
                               result={part.output}
                               isReadonly={isReadonly}
                             />
+                          )
+                        }
+                        errorText={undefined}
+                      />
+                    )}
+                  </ToolContent>
+                </Tool>
+              );
+            }
+
+            if (type === 'tool-perplexitySearch') {
+              const { toolCallId, state } = part;
+
+              return (
+                <Tool key={toolCallId} defaultOpen={true}>
+                  <ToolHeader type="tool-perplexitySearch" state={state} />
+                  <ToolContent>
+                    {state === 'input-available' && (
+                      <ToolInput input={part.input} />
+                    )}
+                    {state === 'output-available' && (
+                      <ToolOutput
+                        output={
+                          'error' in part.output ? (
+                            <div className="rounded border p-2 text-red-500">
+                              Error: {String(part.output.error)}
+                            </div>
+                          ) : (
+                            <div className="space-y-4">
+                              <div className="text-gray-700 text-sm">
+                                {part.output.result}
+                              </div>
+                              {part.output.references && part.output.references.length > 0 && (
+                                <PerplexitySearchResult 
+                                  references={part.output.references}
+                                />
+                              )}
+                            </div>
                           )
                         }
                         errorText={undefined}
