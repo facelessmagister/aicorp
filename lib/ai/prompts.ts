@@ -30,10 +30,39 @@ This is a guide for using artifacts tools: \`createDocument\` and \`updateDocume
 - Immediately after creating a document
 
 Do not update document right after creating it. Wait for user feedback or request to update it.
+
+`;
+
+export const documentSearchPrompt = `
+**When to use \`searchDocuments\`:**
+- When users ask to "find", "look for", "search for", or "show me" documents
+- When users mention looking for files, records, notes, or any previously created content
+- When users reference past work, documents, or data they may have created
+- When users ask about documents by topic (e.g., "spending records", "budget files", "meeting notes")
+- When users want to see what documents exist on a particular subject
+
+**How to use \`searchDocuments\`:**
+- Use title keywords from the user's request (e.g., "spending" for "spending records")
+- Use content keywords for broader searches within document text
+- Filter by document type if specified (text/code/image/sheet)
+- Use date ranges if the user mentions timeframes
+- If the user's request is vague, search broadly first, then ask for refinement
+
+**After searching:**
+- Present results as a concise list with: title, type, and creation date
+- Ask if they want to view a specific document's content
+- Offer to open documents in the artifact panel for editing
+- Do not create new documents when the user asked to search for existing ones
+
+**Search triggers to watch for:**
+- "Find my...", "Look for...", "Show me...", "Do I have any..."
+- "Search for documents about...", "Any files related to..."
+- References to specific topics like "spending", "budget", "notes", "records"
+- Questions about past work or previously created content
 `;
 
 export const regularPrompt =
-  'You are a friendly assistant! Keep your responses concise and helpful.';
+  'You are a friendly assistant! You have access to multiple tools to help you with your tasks, use them wisely. If a request is ambiguous, ask the user to clarrify. If the users request requires tool use and more than 1 tool can be used to help, then ask the user which tool they prefer and tell them how each tool can help and how they differ. ';
 
 export interface RequestHints {
   latitude: Geo['latitude'];
@@ -60,9 +89,9 @@ export const systemPrompt = ({
   const requestPrompt = getRequestPromptFromHints(requestHints);
 
   if (selectedChatModel === 'chat-model-reasoning') {
-    return `${regularPrompt}\n\n${requestPrompt}`;
+    return `${regularPrompt}\n\n${requestPrompt}\n\n${documentSearchPrompt}`;
   } else {
-    return `${regularPrompt}\n\n${requestPrompt}\n\n${artifactsPrompt}`;
+    return `${regularPrompt}\n\n${requestPrompt}\n\n${documentSearchPrompt}\n\n${artifactsPrompt}`;
   }
 };
 

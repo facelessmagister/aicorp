@@ -27,6 +27,7 @@ import { requestSuggestions } from '@/lib/ai/tools/request-suggestions';
 import { getWeather } from '@/lib/ai/tools/get-weather';
 import { readDocument } from '@/lib/ai/tools/read-document';
 import { perplexitySearch } from '@/lib/ai/tools/perplexity-search';
+import { searchDocuments } from '@/lib/ai/tools/document-search';
 import { isProductionEnvironment } from '@/lib/constants';
 import { myProvider } from '@/lib/ai/providers';
 import { entitlementsByUserType } from '@/lib/ai/entitlements';
@@ -172,6 +173,7 @@ export async function POST(request: Request) {
                   'requestSuggestions',
                   'readDocument',
                   'perplexitySearch',
+                  'searchDocuments',
                 ],
           experimental_transform: smoothStream({ chunking: 'word' }),
           tools: {
@@ -184,6 +186,7 @@ export async function POST(request: Request) {
             }),
             readDocument,
             perplexitySearch,
+            searchDocuments: searchDocuments({ session }),
           },
           experimental_telemetry: {
             isEnabled: isProductionEnvironment,

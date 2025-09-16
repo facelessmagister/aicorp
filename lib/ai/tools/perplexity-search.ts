@@ -11,7 +11,7 @@ interface PerplexityRequest {
   model: string;
   messages: PerplexityMessage[];
   stream?: boolean;
-  search_mode?: 'general' | 'academic';
+  search_mode?: 'web' | 'academic' | 'sec';
   search_domain_filter?: string[];
   search_after_date_filter?: string;
   search_before_date_filter?: string;
@@ -103,13 +103,14 @@ const extractReferences = (
         });
       } catch (error) {
         // Skip invalid URLs
+        console.warn(`Skipping invalid URL in search results: ${result.url}`);
       }
     });
   }
   
-  // Fallback: extract URLs from content if no search_results
+  // Fallback to extracting URLs from content if no search results
   if (references.length === 0 && fallbackContent) {
-    const urlRegex = /https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
+    const urlRegex = /(https?:\/\/[^\s)]+)/g;
     const urls = fallbackContent.match(urlRegex) || [];
     
     urls.forEach((url, index) => {
@@ -126,12 +127,16 @@ const extractReferences = (
         });
       } catch (error) {
         // Skip invalid URLs
+        console.warn(`Skipping invalid URL in content: ${url}`);
       }
     });
   }
   
   return references.slice(0, 10); // Limit to 10 references
 };
+
+// Helper function to delay execution
+const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export const perplexitySearch = tool({
   description: `Perform comprehensive web searches using Perplexity AI. This tool can:
@@ -147,8 +152,8 @@ export const perplexitySearch = tool({
   inputSchema: z.object({
     query: z.string().describe('The search query or question to research'),
     
-    searchType: z.enum(['general', 'academic', 'auto']).optional().default('auto')
-      .describe('Type of search: "general" for web search, "academic" for scholarly sources, "auto" to let AI decide'),
+    searchType: z.enum(['web', 'academic', 'sec', 'auto']).optional().default('auto')
+      .describe('Type of search: "web" for general web search, "academic" for scholarly sources, "sec" for SEC filings, "auto" to let AI decide'),
     
     domains: z.array(z.string()).optional()
       .describe('Specific domains to include (allowlist) or exclude (prefix with "-" for denylist). Max 20 domains. Examples: ["wikipedia.org", "github.com"] or ["-reddit.com", "-pinterest.com"]'),
@@ -173,161 +178,223 @@ export const perplexitySearch = tool({
     
     disableSearch: z.boolean().optional().default(false)
       .describe('Disable web search entirely and use only training data (useful for creative tasks or offline-like responses)'),
+    
+    maxRetries: z.number().int().min(0).max(5).optional().default(3)
+      .describe('Maximum number of retry attempts for failed requests'),
+    
+    retryDelay: z.number().int().min(100).max(10000).optional().default(1000)
+      .describe('Delay between retry attempts in milliseconds (min 100ms, max 10000ms)'),
   }),
 
-  execute: async ({ 
-    query, 
-    searchType = 'auto', 
-    domains, 
-    publishedAfter, 
-    publishedBefore, 
-    updatedAfter, 
-    updatedBefore, 
-    recency, 
+  execute: async ({
+    query,
+    searchType = 'auto',
+    domains,
+    publishedAfter,
+    publishedBefore,
+    updatedAfter,
+    updatedBefore,
+    recency,
     contextSize = 'medium',
-    disableSearch = false 
+    disableSearch = false,
+    maxRetries = 3,
+    retryDelay = 1000
   }) => {
-    try {
-      const apiKey = process.env.PERPLEXITY_API_KEY;
-      if (!apiKey) {
-        throw new Error('PERPLEXITY_API_KEY environment variable is not set');
-      }
-
-      // Validate date formats if provided
-      const dateFilters: any = {};
-      if (publishedAfter) {
-        dateFilters.search_after_date_filter = formatDate(publishedAfter);
-      }
-      if (publishedBefore) {
-        dateFilters.search_before_date_filter = formatDate(publishedBefore);
-      }
-      if (updatedAfter) {
-        dateFilters.last_updated_after_filter = formatDate(updatedAfter);
-      }
-      if (updatedBefore) {
-        dateFilters.last_updated_before_filter = formatDate(updatedBefore);
-      }
-      if (recency) {
-        // Recency filter cannot be combined with other date filters
-        if (publishedAfter || publishedBefore || updatedAfter || updatedBefore) {
-          throw new Error('Recency filter cannot be combined with other date filters');
+    const executeWithRetry = async (attempt = 0): Promise<any> => {
+      try {
+        const apiKey = process.env.PERPLEXITY_API_KEY;
+        if (!apiKey) {
+          throw new Error('PERPLEXITY_API_KEY environment variable is not set');
         }
-        dateFilters.search_recency_filter = recency;
-      }
 
-      // Validate domain filter
-      if (domains && domains.length > 20) {
-        throw new Error('Maximum 20 domains allowed in domain filter');
-      }
+        // Validate date formats if provided
+        const dateFilters: any = {};
+        if (publishedAfter) {
+          dateFilters.search_after_date_filter = formatDate(publishedAfter);
+        }
+        if (publishedBefore) {
+          dateFilters.search_before_date_filter = formatDate(publishedBefore);
+        }
+        if (updatedAfter) {
+          dateFilters.last_updated_after_filter = formatDate(updatedAfter);
+        }
+        if (updatedBefore) {
+          dateFilters.last_updated_before_filter = formatDate(updatedBefore);
+        }
+        if (recency) {
+          // Recency filter cannot be combined with other date filters
+          if (publishedAfter || publishedBefore || updatedAfter || updatedBefore) {
+            throw new Error('Recency filter cannot be combined with other date filters');
+          }
+          dateFilters.search_recency_filter = recency;
+        }
 
-      // Determine search mode
-      let searchMode: 'general' | 'academic' | undefined;
-      let enableSearchClassifier = false;
-      
-      if (searchType === 'academic') {
-        searchMode = 'academic';
-      } else if (searchType === 'general') {
-        searchMode = 'general';
-      } else if (searchType === 'auto') {
-        // Let the AI classifier decide
-        enableSearchClassifier = true;
-      }
+        // Validate domain filter
+        if (domains && domains.length > 20) {
+          throw new Error('Maximum 20 domains allowed in domain filter');
+        }
 
-      // Build the request payload
-      const requestPayload: PerplexityRequest = {
-        model: 'sonar-pro',
-        messages: [
-          {
-            role: 'system',
-            content: 'You are a helpful research assistant. Provide comprehensive, accurate information with proper citations and references. When presenting information, include the sources and make it clear where each piece of information comes from.'
+        // Determine search mode - map to valid Perplexity search modes
+        let searchMode: 'web' | 'academic' | 'sec' | undefined;
+        let enableSearchClassifier = false;
+        
+        if (searchType === 'academic') {
+          searchMode = 'academic';
+        } else if (searchType === 'web') {
+          searchMode = 'web';
+        } else if (searchType === 'sec') {
+          searchMode = 'sec';
+        } else if (searchType === 'auto') {
+          // Let the AI classifier decide
+          enableSearchClassifier = true;
+        }
+
+        // Build the request payload
+        const requestPayload: PerplexityRequest = {
+          model: 'sonar-pro',
+          messages: [
+            {
+              role: 'system',
+              content: 'You are a helpful research assistant. Provide comprehensive, accurate information with proper citations and references. When presenting information, include the sources and make it clear where each piece of information comes from.'
+            },
+            {
+              role: 'user',
+              content: query
+            }
+          ],
+          stream: false,
+          web_search_options: {
+            search_context_size: contextSize
           },
-          {
-            role: 'user',
-            content: query
+          ...dateFilters
+        };
+
+        // Add search mode if specified
+        if (searchMode) {
+          requestPayload.search_mode = searchMode;
+        }
+
+        // Add search classifier if auto mode
+        if (enableSearchClassifier) {
+          requestPayload.enable_search_classifier = true;
+        }
+
+        // Add domain filter if provided
+        if (domains && domains.length > 0) {
+          requestPayload.search_domain_filter = domains;
+        }
+
+        // Add disable search flag
+        if (disableSearch) {
+          requestPayload.disable_search = true;
+        }
+
+        console.log('Sending request to Perplexity API:', {
+          model: requestPayload.model,
+          search_mode: requestPayload.search_mode,
+          enable_search_classifier: requestPayload.enable_search_classifier,
+          has_domain_filter: (domains ?? []).length > 0,
+          has_date_filters: Object.keys(dateFilters).length > 0,
+          disable_search: disableSearch
+        });
+
+        // Make the API request
+        const response = await fetch('https://api.perplexity.ai/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(requestPayload)
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          const error = new Error(`Perplexity API error (${response.status}): ${errorText}`) as any;
+          error.status = response.status;
+          error.responseText = errorText;
+          
+          // If it's a 400 error about search_mode, try with default mode
+          if (response.status === 400 && errorText.includes('search_mode')) {
+            console.warn('Invalid search_mode, retrying with default settings');
+            // Clear the search mode and let the API decide
+            delete requestPayload.search_mode;
+            requestPayload.enable_search_classifier = true;
+            return executeWithRetry(attempt + 1);
           }
-        ],
-        stream: false,
-        web_search_options: {
-          search_context_size: contextSize
-        },
-        ...dateFilters
-      };
+          
+          throw error;
+        }
 
-      // Add search mode if specified
-      if (searchMode) {
-        requestPayload.search_mode = searchMode;
+        const data: PerplexityResponse = await response.json();
+        
+        if (!data.choices || data.choices.length === 0) {
+          throw new Error('No response received from Perplexity API');
+        }
+
+        const result = data.choices[0].message.content;
+        
+        // Extract references from the response
+        const references = extractReferences(data.search_results, result);
+        
+        return {
+          success: true,
+          query,
+          searchType: searchMode || 'auto-classified',
+          result,
+          references,
+          metadata: {
+            model: data.model,
+            tokensUsed: data.usage?.total_tokens || 0,
+            contextSize,
+            filtersApplied: {
+              domains: domains?.length || 0,
+              dateFilters: Object.keys(dateFilters).length,
+              searchDisabled: disableSearch
+            }
+          },
+          timestamp: new Date().toISOString()
+        };
+      } catch (error: any) {
+        console.error(`Perplexity search attempt ${attempt + 1} failed:`, error);
+        
+        // Check if we should retry
+        const isRetryable = 
+          attempt < maxRetries && (
+            // Network errors
+            error.name === 'TypeError' || 
+            // Rate limiting (429) or server errors (5xx)
+            error.status === 429 || 
+            (error.status >= 500 && error.status < 600) ||
+            // Specific transient errors
+            (error.message && (
+              error.message.includes('ETIMEDOUT') ||
+              error.message.includes('ECONNRESET') ||
+              error.message.includes('ENOTFOUND') ||
+              error.message.includes('ECONNREFUSED')
+            ))
+          );
+        
+        if (isRetryable) {
+          const delayMs = retryDelay * Math.pow(2, attempt); // Exponential backoff
+          console.log(`Retrying in ${delayMs}ms (attempt ${attempt + 1}/${maxRetries})...`);
+          await delay(delayMs);
+          return executeWithRetry(attempt + 1);
+        }
+        
+        // If we've exhausted retries or it's a non-retryable error, throw
+        throw new Error(`Failed after ${attempt + 1} attempts: ${error.message || 'Unknown error'}`);
       }
+    };
 
-      // Add search classifier if auto mode
-      if (enableSearchClassifier) {
-        requestPayload.enable_search_classifier = true;
-      }
-
-      // Add domain filter if provided
-      if (domains && domains.length > 0) {
-        requestPayload.search_domain_filter = domains;
-      }
-
-      // Add disable search flag
-      if (disableSearch) {
-        requestPayload.disable_search = true;
-      }
-
-      // Make the API request
-      const response = await fetch('https://api.perplexity.ai/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify(requestPayload)
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`Perplexity API error (${response.status}): ${errorText}`);
-      }
-
-      const data: PerplexityResponse = await response.json();
-      
-      if (!data.choices || data.choices.length === 0) {
-        throw new Error('No response received from Perplexity API');
-      }
-
-      const result = data.choices[0].message.content;
-      
-      // Extract references from the response
-      const references = extractReferences(data.search_results, result);
-      
-      // Return structured response with metadata and references
-      return {
-        success: true,
-        query: query,
-        searchType: searchMode || 'auto-classified',
-        result: result,
-        references: references,
-        metadata: {
-          model: data.model,
-          tokensUsed: data.usage?.total_tokens || 0,
-          contextSize: contextSize,
-          filtersApplied: {
-            domains: domains?.length || 0,
-            dateFilters: Object.keys(dateFilters).length,
-            searchDisabled: disableSearch
-          }
-        },
-        timestamp: new Date().toISOString()
-      };
-
-    } catch (error) {
-      console.error('Perplexity search error:', error);
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : 'Unknown error occurred',
-        query: query,
-        timestamp: new Date().toISOString()
-      };
-    }
+    return executeWithRetry();
   },
 });
+
+// Add TypeScript module augmentation to ensure the tool is properly typed
+declare module 'ai' {
+  interface ToolMap {
+    perplexitySearch: typeof perplexitySearch;
+  }
+}

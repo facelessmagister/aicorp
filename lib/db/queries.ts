@@ -11,6 +11,7 @@ import {
   inArray,
   lt,
   type SQL,
+  sql,
 } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
@@ -325,6 +326,116 @@ export async function getDocumentById({ id }: { id: string }) {
     throw new ChatSDKError(
       'bad_request:database',
       'Failed to get document by id',
+    );
+  }
+}
+
+export async function searchDocumentsByUser({
+  userId,
+  title,
+  content,
+  kind,
+  createdAfter,
+  createdBefore,
+  limit,
+  startingAfter,
+  endingBefore,
+}: {
+  userId: string;
+  title?: string | null;
+  content?: string | null;
+  kind?: 'text' | 'code' | 'image' | 'sheet' | null;
+  createdAfter?: Date | null;
+  createdBefore?: Date | null;
+  limit: number;
+  startingAfter?: string | null; // document id
+  endingBefore?: string | null; // document id
+}) {
+  try {
+    const extendedLimit = limit + 1;
+
+    const baseConditions: Array<SQL> = [eq(document.userId, userId)];
+
+    if (title && title.trim().length > 0) {
+      // Case-insensitive substring match using ILIKE
+      baseConditions.push(sql`${document.title} ILIKE ${'%' + title + '%'}`);
+    }
+
+    if (content && content.trim().length > 0) {
+      // Case-insensitive substring match in content as well
+      baseConditions.push(
+        sql`${document.content} ILIKE ${'%' + content + '%'}`,
+      );
+    }
+
+    if (kind) {
+      baseConditions.push(eq(document.kind, kind));
+    }
+
+    if (createdAfter) {
+      baseConditions.push(gte(document.createdAt, createdAfter));
+    }
+
+    if (createdBefore) {
+      baseConditions.push(lt(document.createdAt, createdBefore));
+    }
+
+    const whereBase = and(...baseConditions);
+
+    const query = (extra?: SQL<any>) =>
+      db
+        .select()
+        .from(document)
+        .where(extra ? and(whereBase, extra) : whereBase)
+        .orderBy(desc(document.createdAt))
+        .limit(extendedLimit);
+
+    let filteredDocuments: Array<typeof document.$inferSelect> = [];
+
+    if (startingAfter) {
+      const [cursorDoc] = await db
+        .select()
+        .from(document)
+        .where(eq(document.id, startingAfter))
+        .limit(1);
+
+      if (!cursorDoc) {
+        throw new ChatSDKError(
+          'not_found:database',
+          `Document with id ${startingAfter} not found`,
+        );
+      }
+
+      filteredDocuments = await query(gt(document.createdAt, cursorDoc.createdAt));
+    } else if (endingBefore) {
+      const [cursorDoc] = await db
+        .select()
+        .from(document)
+        .where(eq(document.id, endingBefore))
+        .limit(1);
+
+      if (!cursorDoc) {
+        throw new ChatSDKError(
+          'not_found:database',
+          `Document with id ${endingBefore} not found`,
+        );
+      }
+
+      filteredDocuments = await query(lt(document.createdAt, cursorDoc.createdAt));
+    } else {
+      filteredDocuments = await query();
+    }
+
+    const hasMore = filteredDocuments.length > limit;
+
+    return {
+      documents: hasMore ? filteredDocuments.slice(0, limit) : filteredDocuments,
+      hasMore,
+    };
+  } catch (error) {
+    throw new ChatSDKError(
+      'bad_request:database',
+      'Failed to search documents by user',
     );
   }
 }

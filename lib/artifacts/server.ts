@@ -19,6 +19,7 @@ export interface SaveDocumentProps {
 export interface CreateDocumentCallbackProps {
   id: string;
   title: string;
+  content?: string;
   dataStream: UIMessageStreamWriter<ChatMessage>;
   session: Session;
 }

@@ -6,7 +6,25 @@ import { createDocumentHandler } from '@/lib/artifacts/server';
 
 export const codeDocumentHandler = createDocumentHandler<'code'>({
   kind: 'code',
-  onCreateDocument: async ({ title, dataStream }) => {
+  onCreateDocument: async ({ title, content, dataStream }) => {
+    // If content is provided, use it directly
+    if (content) {
+      // Stream the content back in chunks to match the expected behavior
+      const chunkSize = 100;
+      for (let i = 0; i < content.length; i += chunkSize) {
+        const chunk = content.slice(i, i + chunkSize);
+        dataStream.write({
+          type: 'data-codeDelta',
+          data: chunk,
+          transient: true,
+        });
+        // Small delay to simulate streaming
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      return content;
+    }
+
+    // If no content is provided, generate it
     let draftContent = '';
 
     const { fullStream } = streamObject({
